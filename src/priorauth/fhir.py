@@ -91,6 +91,10 @@ def parse_bundle(bundle: dict[str, Any], received_at: datetime | None = None) ->
     period = cov.get("period") or {}
     if "start" not in period:
         raise FhirError("Coverage.period.start is required")
+    start_date = _date(period["start"], "Coverage.period.start")
+    end_date = _date(period["end"], "Coverage.period.end") if period.get("end") else None
+    if end_date is not None and end_date < start_date:
+        raise FhirError("Coverage.period is invalid")
     coverage = Coverage(
         payer=((cov.get("payor") or [{}])[0]).get("display", "unknown"),
         plan=next(
@@ -98,8 +102,8 @@ def parse_bundle(bundle: dict[str, Any], received_at: datetime | None = None) ->
             "",
         ),
         active=cov.get("status") == "active",
-        start=_date(period["start"], "Coverage.period.start"),
-        end=_date(period["end"], "Coverage.period.end") if period.get("end") else None,
+        start=start_date,
+        end=end_date,
     )
     member_id = cov.get("subscriberId") or ""
     if not member_id:
