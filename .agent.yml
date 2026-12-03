@@ -5,6 +5,7 @@ checks:
   test: pytest -q
   lint: ruff check . && ruff format --check .
   types: mypy
+  fix: ruff check --fix --quiet . ; ruff format --quiet .
 # Changes to these paths are never made by the agent: the issue is handed back to a human.
 protected_paths:
   - .github/**
