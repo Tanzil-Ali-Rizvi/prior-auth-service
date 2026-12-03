@@ -18,6 +18,13 @@ def test_parses_core_fields() -> None:
     assert req.coverage.plan == "PPO-GOLD"
 
 
+def test_service_code_is_trimmed() -> None:
+    b = make_bundle()
+    b["entry"][2]["resource"]["item"][0]["productOrService"]["coding"][0]["code"] = " 72148 "
+    req = parse_bundle(b)
+    assert req.service.code == "72148"
+
+
 def test_names_and_contact_details_are_not_kept() -> None:
     dumped = parse_bundle(make_bundle()).model_dump_json()
     assert "Rivera" not in dumped and "555-201-3344" not in dumped
