@@ -120,7 +120,7 @@ def parse_bundle(bundle: dict[str, Any], received_at: datetime | None = None) ->
         coverage=coverage,
         service=Service(
             system=system,
-            code=str(coding["code"]),
+            code=str(coding["code"]).strip(),
             quantity=quantity,
             date_of_service=_date(served, "Claim.item.servicedDate"),
         ),  # fmt: skip
