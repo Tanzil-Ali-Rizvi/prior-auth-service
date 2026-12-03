@@ -56,4 +56,13 @@ def test_coverage_period_invalid(client: TestClient) -> None:
     b = make_bundle(coverage_start="2026-01-01", coverage_end="2025-01-31")
     r = client.post("/v1/prior-auth", json=b)
     assert r.status_code == 422
-    assert "Coverage.period" in r.json()["detail"]
+    detail = r.json()["detail"]
+    assert "Coverage.period.end is before Coverage.period.start" in detail
+    assert "2026-01-01" not in detail
+    assert "2025-01-31" not in detail
+
+
+def test_coverage_period_one_day_is_accepted(client: TestClient) -> None:
+    b = make_bundle(coverage_start="2026-01-01", coverage_end="2026-01-01")
+    r = client.post("/v1/prior-auth", json=b)
+    assert r.status_code == 201

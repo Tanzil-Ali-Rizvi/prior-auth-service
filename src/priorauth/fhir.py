@@ -94,7 +94,7 @@ def parse_bundle(bundle: dict[str, Any], received_at: datetime | None = None) ->
     start_date = _date(period["start"], "Coverage.period.start")
     end_date = _date(period["end"], "Coverage.period.end") if period.get("end") else None
     if end_date is not None and end_date < start_date:
-        raise FhirError("Coverage.period is invalid")
+        raise FhirError("Coverage.period.end is before Coverage.period.start")
     coverage = Coverage(
         payer=((cov.get("payor") or [{}])[0]).get("display", "unknown"),
         plan=next(
