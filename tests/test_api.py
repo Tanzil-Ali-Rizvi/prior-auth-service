@@ -31,10 +31,20 @@ def test_request_id_header(client: TestClient) -> None:
     r = client.get("/health", headers={"X-Request-ID": "abc-123"})
     assert r.headers["X-Request-ID"] == "abc-123"
 
+    # A value of exactly 64 characters is echoed back unchanged.
+    r = client.get("/health", headers={"X-Request-ID": "y" * 64})
+    assert r.headers["X-Request-ID"] == "y" * 64
+
     # An over-long value is replaced with a generated UUID.
     r = client.get("/health", headers={"X-Request-ID": "x" * 65})
     rid = r.headers["X-Request-ID"]
     assert rid != "x" * 65
+    uuid.UUID(rid)
+
+    # Error responses carry the header too.
+    r = client.get("/v1/prior-auth/nope")
+    assert r.status_code == 404
+    rid = r.headers["X-Request-ID"]
     uuid.UUID(rid)
 
 
