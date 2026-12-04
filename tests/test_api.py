@@ -1,13 +1,10 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
 
 import pytest
 from conftest import make_bundle
 from fastapi.testclient import TestClient
-
-from priorauth.models import Decision, Outcome, Reason
 
 
 def test_submit_and_fetch(client: TestClient) -> None:
@@ -95,27 +92,18 @@ def test_non_active_claim_is_422(client: TestClient, status: str) -> None:
     assert "Claim is not active" in r.json()["detail"]
 
 
-def _seed_pended(client: TestClient, request_id: str, review_due_by: datetime) -> None:
-    from priorauth import api
-
-    api.store.save(
-        Decision(
-            request_id=request_id,
-            outcome=Outcome.PENDED,
-            reasons=[Reason(code="CLINICAL_REVIEW", text="needs review")],
-            decided_at=datetime(2026, 3, 1),
-            review_due_by=review_due_by,
-        )
-    )
-
-
 def test_pended_listing_oldest_first(client: TestClient) -> None:
-    _seed_pended(client, "pend-late", datetime(2026, 3, 10))
-    _seed_pended(client, "pend-early", datetime(2026, 3, 5))
+    # Submit a routine request first, then an urgent one. The urgent request has the
+    # earlier review_due_by (72 hours vs 7 days), so it must come first — proving the
+    # listing is sorted by review_due_by, not by insertion order.
+    r1 = client.post("/v1/prior-auth", json=make_bundle(claim_id="pend-routine", therapy_weeks=1))
+    assert r1.status_code == 201 and r1.json()["outcome"] == "pended"
+    r2 = client.post("/v1/prior-auth", json=make_bundle(claim_id="pend-urgent", therapy_weeks=1, priority="stat"))
+    assert r2.status_code == 201 and r2.json()["outcome"] == "pended"
     r = client.get("/v1/prior-auth", params={"outcome": "pended"})
     assert r.status_code == 200
     ids = [d["request_id"] for d in r.json()]
-    assert ids == ["pend-early", "pend-late"]
+    assert ids == ["pend-urgent", "pend-routine"]
 
 
 def test_unknown_outcome_is_422(client: TestClient) -> None:
@@ -124,7 +112,7 @@ def test_unknown_outcome_is_422(client: TestClient) -> None:
 
 def test_outcome_filter_returns_only_matching(client: TestClient) -> None:
     client.post("/v1/prior-auth", json=make_bundle())  # approved
-    _seed_pended(client, "pend-1", datetime(2026, 3, 5))
+    client.post("/v1/prior-auth", json=make_bundle(claim_id="pend-1", therapy_weeks=1))  # pended
     r = client.get("/v1/prior-auth", params={"outcome": "approved"})
     assert r.status_code == 200
     assert [d["request_id"] for d in r.json()] == ["req-001"]
