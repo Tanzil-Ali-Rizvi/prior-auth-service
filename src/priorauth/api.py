@@ -25,7 +25,7 @@ from .store import AuditEvent, Store
 log = logging.getLogger("priorauth")
 phi.install(log)
 
-app = FastAPI(title="Prior Authorization Service", version="0.1.0")
+fastapi_app = FastAPI(title="Prior Authorization Service", version="0.1.0")
 store = Store()
 
 # A caller-supplied X-Request-ID is echoed back only when it is 1-64 characters of
@@ -69,16 +69,12 @@ class RequestIdMiddleware:
         await self.app(scope, receive, send_wrapper)
 
 
-# The wrapped app is what the server serves; `app` remains the FastAPI instance for routes.
-wrapped_app = RequestIdMiddleware(app)
-
-
-@app.get("/health")
+@fastapi_app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.post("/v1/prior-auth", status_code=201)
+@fastapi_app.post("/v1/prior-auth", status_code=201)
 def submit(bundle: dict[str, Any] = Body(...)) -> Decision:  # noqa: B008
     try:
         req = parse_bundle(bundle)
@@ -95,7 +91,7 @@ def submit(bundle: dict[str, Any] = Body(...)) -> Decision:  # noqa: B008
     return decision
 
 
-@app.get("/v1/prior-auth")
+@fastapi_app.get("/v1/prior-auth")
 def list_by_outcome(outcome: str = Query(...)) -> list[Decision]:
     try:
         o = Outcome(outcome)
@@ -104,7 +100,7 @@ def list_by_outcome(outcome: str = Query(...)) -> list[Decision]:
     return store.list_by_outcome(o)
 
 
-@app.get("/v1/prior-auth/{request_id}")
+@fastapi_app.get("/v1/prior-auth/{request_id}")
 def get_decision(request_id: str) -> Decision:
     decision = store.get(request_id)
     if decision is None:
@@ -112,11 +108,16 @@ def get_decision(request_id: str) -> Decision:
     return decision
 
 
-@app.get("/v1/policies")
+@fastapi_app.get("/v1/policies")
 def policies() -> list[dict[str, Any]]:
     return [{"id": p.id, "name": p.name, "codes": p.codes} for p in load_policies()]
 
 
-@app.get("/v1/audit")
+@fastapi_app.get("/v1/audit")
 def audit() -> list[AuditEvent]:
     return store.audit()
+
+
+# The wrapped app is what the server serves (e.g. `uvicorn priorauth.api:app`);
+# `fastapi_app` remains the FastAPI instance used for routes.
+app = RequestIdMiddleware(fastapi_app)
