@@ -2,6 +2,7 @@
 
 HIPAA's Safe Harbor method lists 18 identifiers. The ones that can realistically reach a log line in this service
 are covered here: member ids, SSNs, phone numbers, email addresses, dates and names passed as structured fields.
+Provider NPIs are not PHI, but the logging policy treats them as sensitive identifiers, so they are masked too.
 A logging filter applies it to every record, so a developer who logs a request by mistake does not leak it.
 """
 
@@ -10,6 +11,27 @@ from __future__ import annotations
 import logging
 import re
 from typing import Any
+
+NPI = re.compile(r"(?<!\d)[12]\d{9}(?!\d)")
+
+
+def is_npi(number: str) -> bool:
+    """A valid NPI: 10 digits whose last is the Luhn check digit of the 9 before it, prefixed with 80840 (the
+    health-industry issuer code, as CMS specifies)."""
+    digits = [int(d) for d in "80840" + number]
+    total = 0
+    for i, d in enumerate(reversed(digits)):
+        if i % 2 == 1:
+            d *= 2
+            d = d - 9 if d > 9 else d
+        total += d
+    return len(number) == 10 and total % 10 == 0
+
+
+def redact_npis(text: str) -> str:
+    """Runs before the phone pattern, which would otherwise mask a bare NPI as [PHONE]."""
+    return NPI.sub(lambda m: "[NPI]" if is_npi(m.group()) else m.group(), text)
+
 
 PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("SSN", re.compile(r"\b\d{3}-\d{2}-\d{4}\b")),
@@ -20,10 +42,11 @@ PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 ]
 
 PHI_KEYS = {"member_id", "birth_date", "birthDate", "name", "given", "family", "address", "telecom", "ssn",
-            "subscriberId", "phone", "email"}  # fmt: skip
+            "subscriberId", "phone", "email", "npi"}  # fmt: skip
 
 
 def redact(text: str) -> str:
+    text = redact_npis(text)
     for label, pattern in PATTERNS:
         text = pattern.sub(f"[{label}]", text)
     return text
