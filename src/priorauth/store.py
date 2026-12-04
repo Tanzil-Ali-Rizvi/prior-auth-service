@@ -39,6 +39,11 @@ class Store:
         with self._lock:
             return self._decisions.get(request_id)
 
+    def list_by_outcome(self, outcome: Outcome) -> list[Decision]:
+        with self._lock:
+            matches = [d for d in self._decisions.values() if d.outcome == outcome]
+        return sorted(matches, key=lambda d: d.review_due_by or datetime.min)
+
     def exists(self, request_id: str) -> bool:
         with self._lock:
             return request_id in self._decisions

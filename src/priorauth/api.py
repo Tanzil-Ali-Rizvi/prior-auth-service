@@ -12,11 +12,11 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import Body, FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException, Query
 
 from . import phi
 from .fhir import FhirError, parse_bundle
-from .models import Decision
+from .models import Decision, Outcome
 from .rules import decide, load_policies
 from .store import AuditEvent, Store
 
@@ -47,6 +47,15 @@ def submit(bundle: dict[str, Any] = Body(...)) -> Decision:  # noqa: B008
     store.save(decision)
     log.info("decision %s for %s: %s", decision.outcome.value, req.request_id, [r.code for r in decision.reasons])
     return decision
+
+
+@app.get("/v1/prior-auth")
+def list_by_outcome(outcome: str = Query(...)) -> list[Decision]:
+    try:
+        o = Outcome(outcome)
+    except ValueError:
+        raise HTTPException(status_code=422, detail=f"unknown outcome: {outcome}") from None
+    return store.list_by_outcome(o)
 
 
 @app.get("/v1/prior-auth/{request_id}")

@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 
 import pytest
 from conftest import make_bundle
 from fastapi.testclient import TestClient
+
+from priorauth.models import Decision, Outcome, Reason
 
 
 def test_submit_and_fetch(client: TestClient) -> None:
@@ -90,3 +93,39 @@ def test_non_active_claim_is_422(client: TestClient, status: str) -> None:
     r = client.post("/v1/prior-auth", json=make_bundle(claim_status=status))
     assert r.status_code == 422
     assert "Claim is not active" in r.json()["detail"]
+
+
+def _seed_pended(client: TestClient, request_id: str, review_due_by: datetime) -> None:
+    from priorauth import api
+
+    api.store.save(
+        Decision(
+            request_id=request_id,
+            outcome=Outcome.PENDED,
+            reasons=[Reason(code="CLINICAL_REVIEW", text="needs review")],
+            decided_at=datetime(2026, 3, 1),
+            review_due_by=review_due_by,
+        )
+    )
+
+
+def test_pended_listing_oldest_first(client: TestClient) -> None:
+    _seed_pended(client, "pend-late", datetime(2026, 3, 10))
+    _seed_pended(client, "pend-early", datetime(2026, 3, 5))
+    r = client.get("/v1/prior-auth", params={"outcome": "pended"})
+    assert r.status_code == 200
+    ids = [d["request_id"] for d in r.json()]
+    assert ids == ["pend-early", "pend-late"]
+
+
+def test_unknown_outcome_is_422(client: TestClient) -> None:
+    assert client.get("/v1/prior-auth", params={"outcome": "unknown"}).status_code == 422
+
+
+def test_outcome_filter_returns_only_matching(client: TestClient) -> None:
+    client.post("/v1/prior-auth", json=make_bundle())  # approved
+    _seed_pended(client, "pend-1", datetime(2026, 3, 5))
+    r = client.get("/v1/prior-auth", params={"outcome": "approved"})
+    assert r.status_code == 200
+    assert [d["request_id"] for d in r.json()] == ["req-001"]
+    assert all(d["outcome"] == "approved" for d in r.json())
