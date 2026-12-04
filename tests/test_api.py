@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import uuid
 
 import pytest
 from conftest import make_bundle
@@ -17,6 +18,24 @@ def test_submit_and_fetch(client: TestClient) -> None:
 
 def test_unknown_request_is_404(client: TestClient) -> None:
     assert client.get("/v1/prior-auth/nope").status_code == 404
+
+
+def test_request_id_header(client: TestClient) -> None:
+    # No header sent: response carries a generated UUID.
+    r = client.get("/health")
+    assert r.status_code == 200
+    rid = r.headers["X-Request-ID"]
+    uuid.UUID(rid)
+
+    # A short caller-supplied value is echoed back.
+    r = client.get("/health", headers={"X-Request-ID": "abc-123"})
+    assert r.headers["X-Request-ID"] == "abc-123"
+
+    # An over-long value is replaced with a generated UUID.
+    r = client.get("/health", headers={"X-Request-ID": "x" * 65})
+    rid = r.headers["X-Request-ID"]
+    assert rid != "x" * 65
+    uuid.UUID(rid)
 
 
 def test_bad_bundle_is_422_with_safe_message(client: TestClient) -> None:

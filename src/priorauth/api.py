@@ -10,9 +10,11 @@ GET  /health
 from __future__ import annotations
 
 import logging
+import uuid
+from collections.abc import Awaitable, Callable
 from typing import Any
 
-from fastapi import Body, FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException, Request, Response
 
 from . import phi
 from .fhir import FhirError, parse_bundle
@@ -25,6 +27,16 @@ phi.install(log)
 
 app = FastAPI(title="Prior Authorization Service", version="0.1.0")
 store = Store()
+
+
+@app.middleware("http")
+async def add_request_id(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+    request_id = request.headers.get("X-Request-ID")
+    if not request_id or len(request_id) > 64:
+        request_id = str(uuid.uuid4())
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = request_id
+    return response
 
 
 @app.get("/health")
