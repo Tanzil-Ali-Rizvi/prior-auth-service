@@ -10,11 +10,11 @@ GET  /health
 from __future__ import annotations
 
 import logging
+import re
 import uuid
-from collections.abc import Awaitable, Callable
 from typing import Any
 
-from fastapi import Body, FastAPI, HTTPException, Query, Request, Response
+from fastapi import Body, FastAPI, HTTPException, Query
 
 from . import phi
 from .fhir import FhirError, parse_bundle
@@ -28,15 +28,49 @@ phi.install(log)
 app = FastAPI(title="Prior Authorization Service", version="0.1.0")
 store = Store()
 
+# A caller-supplied X-Request-ID is echoed back only when it is 1-64 characters of
+# A-Z a-z 0-9 . _ : -; anything else (control characters, log-injection text, ...)
+# is replaced with a generated UUID so it cannot reach the logs.
+_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
 
-@app.middleware("http")
-async def add_request_id(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
-    request_id = request.headers.get("X-Request-ID")
-    if not request_id or len(request_id) > 64:
-        request_id = str(uuid.uuid4())
-    response = await call_next(request)
-    response.headers["X-Request-ID"] = request_id
-    return response
+
+def _resolve_request_id(raw: str | None) -> str:
+    if raw is not None and _REQUEST_ID_RE.match(raw):
+        return raw
+    return str(uuid.uuid4())
+
+
+class RequestIdMiddleware:
+    """Plain ASGI middleware that attaches X-Request-ID to every response.
+
+    It wraps the FastAPI instance so it runs outside Starlette's
+    ServerErrorMiddleware, meaning even an unhandled-exception 500 carries the
+    header. The FastAPI instance is kept for routes; the wrapped app is what the
+    server serves.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        headers = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope.get("headers", [])}
+        request_id = _resolve_request_id(headers.get("x-request-id"))
+
+        async def send_wrapper(message: dict[str, Any]) -> None:
+            if message["type"] == "http.response.start":
+                message["headers"] = list(message.get("headers", [])) + [
+                    (b"x-request-id", request_id.encode("latin-1"))
+                ]
+            await send(message)
+
+        await self.app(scope, receive, send_wrapper)
+
+
+# The wrapped app is what the server serves; `app` remains the FastAPI instance for routes.
+wrapped_app = RequestIdMiddleware(app)
 
 
 @app.get("/health")

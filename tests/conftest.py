@@ -66,7 +66,7 @@ def bundle() -> dict[str, Any]:
 @pytest.fixture
 def client() -> Iterator[TestClient]:
     api.store = Store()
-    yield TestClient(api.app)
+    yield TestClient(api.wrapped_app)
 
 
 __all__ = ["make_bundle", "CPT", "HCPCS"]
