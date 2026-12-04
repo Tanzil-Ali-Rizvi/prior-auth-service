@@ -59,6 +59,9 @@ def parse_bundle(bundle: dict[str, Any], received_at: datetime | None = None) ->
 
     if claim.get("use") != "preauthorization":
         raise FhirError("Claim.use must be 'preauthorization'")
+    # Only active claims are allowed to be processed
+    if claim.get("status") != "active":
+        raise FhirError("Claim is not active")
     items = claim.get("item") or []
     if not items:
         raise FhirError("Claim has no item")

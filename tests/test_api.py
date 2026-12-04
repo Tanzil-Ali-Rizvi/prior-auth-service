@@ -66,3 +66,10 @@ def test_coverage_period_one_day_is_accepted(client: TestClient) -> None:
     b = make_bundle(coverage_start="2026-01-01", coverage_end="2026-01-01")
     r = client.post("/v1/prior-auth", json=b)
     assert r.status_code == 201
+
+
+@pytest.mark.parametrize("status", ["cancelled", "draft", "entered-in-error"])
+def test_non_active_claim_is_422(client: TestClient, status: str) -> None:
+    r = client.post("/v1/prior-auth", json=make_bundle(claim_status=status))
+    assert r.status_code == 422
+    assert "Claim is not active" in r.json()["detail"]

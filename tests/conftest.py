@@ -25,6 +25,7 @@ def make_bundle(
     coverage_start: str = "2025-01-01",
     coverage_end: str | None = None,
     claim_id: str = "req-001",
+    claim_status: str = "active",
 ) -> dict[str, Any]:
     supporting: list[dict[str, Any]] = []
     if therapy_weeks is not None:
@@ -46,7 +47,7 @@ def make_bundle(
                           "subscriberId": "UHC123456789", "period": period,
                           "payor": [{"display": "Example Health Plan"}],
                           "class": [{"type": {"coding": [{"code": "plan"}]}, "value": "PPO-GOLD"}]}},
-            {"resource": {"resourceType": "Claim", "id": claim_id, "status": "active", "use": "preauthorization",
+            {"resource": {"resourceType": "Claim", "id": claim_id, "status": claim_status, "use": "preauthorization",
                           "priority": {"coding": [{"code": priority}]},
                           "diagnosis": [{"sequence": i + 1, "diagnosisCodeableConcept": {
                               "coding": [{"system": ICD10, "code": dx}]}} for i, dx in enumerate(diagnoses)],
