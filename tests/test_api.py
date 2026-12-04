@@ -46,6 +46,23 @@ def test_policies_listed(client: TestClient) -> None:
     assert ids == ["RAD-001", "ORT-002", "PHM-003", "DME-004", "REH-005"]
 
 
+def test_whitespace_code_is_rejected(client: TestClient) -> None:
+    # Service code consisting only of whitespace should be rejected as missing.
+    b = make_bundle(code="   ")
+    r = client.post("/v1/prior-auth", json=b)
+    assert r.status_code == 422
+    assert "Claim.item.productOrService must be a CPT or HCPCS code" in r.json()["detail"]
+
+
+def test_code_with_spaces_matches_policy(client: TestClient) -> None:
+    # A code with surrounding whitespace should be trimmed and matched to the correct policy.
+    b = make_bundle(code=" 72148 ")
+    r = client.post("/v1/prior-auth", json=b)
+    assert r.status_code == 201
+    decision = r.json()
+    assert decision["policy_id"] == "RAD-001"
+
+
 def test_logs_are_redacted(client: TestClient, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.INFO, logger="priorauth")
     logging.getLogger("priorauth").info("lookup for member UHC123456789 born 1970-04-12")
