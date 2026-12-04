@@ -48,6 +48,40 @@ def test_request_id_header(client: TestClient) -> None:
     uuid.UUID(rid)
 
 
+def test_unhandled_500_carries_request_id() -> None:
+    # A route that raises an unhandled exception returns 500; the request-id
+    # middleware (outside the error handler) must still attach X-Request-ID.
+    from fastapi import FastAPI
+
+    from priorauth.api import RequestIdMiddleware
+
+    inner = FastAPI()
+
+    @inner.get("/boom")
+    def boom() -> None:
+        raise RuntimeError("kaboom")
+
+    client = TestClient(RequestIdMiddleware(inner), raise_server_exceptions=False)
+    r = client.get("/boom")
+    assert r.status_code == 500
+    rid = r.headers["X-Request-ID"]
+    uuid.UUID(rid)
+
+
+def test_request_id_with_unsafe_chars_is_replaced(client: TestClient) -> None:
+    # A value containing a space is not echoed; a generated UUID is returned instead.
+    r = client.get("/health", headers={"X-Request-ID": "abc 123"})
+    rid = r.headers["X-Request-ID"]
+    assert rid != "abc 123"
+    uuid.UUID(rid)
+
+    # A value containing a newline-like character is likewise replaced.
+    r = client.get("/health", headers={"X-Request-ID": "abc\n123"})
+    rid = r.headers["X-Request-ID"]
+    assert rid != "abc\n123"
+    uuid.UUID(rid)
+
+
 def test_bad_bundle_is_422_with_safe_message(client: TestClient) -> None:
     b = make_bundle()
     b["entry"].pop(0)

@@ -10,11 +10,11 @@ GET  /health
 from __future__ import annotations
 
 import logging
+import re
 import uuid
-from collections.abc import Awaitable, Callable
 from typing import Any
 
-from fastapi import Body, FastAPI, HTTPException, Query, Request, Response
+from fastapi import Body, FastAPI, HTTPException, Query
 
 from . import phi
 from .fhir import FhirError, parse_bundle
@@ -25,26 +25,56 @@ from .store import AuditEvent, Store
 log = logging.getLogger("priorauth")
 phi.install(log)
 
-app = FastAPI(title="Prior Authorization Service", version="0.1.0")
+fastapi_app = FastAPI(title="Prior Authorization Service", version="0.1.0")
 store = Store()
 
-
-@app.middleware("http")
-async def add_request_id(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
-    request_id = request.headers.get("X-Request-ID")
-    if not request_id or len(request_id) > 64:
-        request_id = str(uuid.uuid4())
-    response = await call_next(request)
-    response.headers["X-Request-ID"] = request_id
-    return response
+# A caller-supplied X-Request-ID is echoed back only when it is 1-64 characters of
+# A-Z a-z 0-9 . _ : -; anything else (control characters, log-injection text, ...)
+# is replaced with a generated UUID so it cannot reach the logs.
+_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
 
 
-@app.get("/health")
+def _resolve_request_id(raw: str | None) -> str:
+    if raw is not None and _REQUEST_ID_RE.match(raw):
+        return raw
+    return str(uuid.uuid4())
+
+
+class RequestIdMiddleware:
+    """Plain ASGI middleware that attaches X-Request-ID to every response.
+
+    It wraps the FastAPI instance so it runs outside Starlette's
+    ServerErrorMiddleware, meaning even an unhandled-exception 500 carries the
+    header. The FastAPI instance is kept for routes; the wrapped app is what the
+    server serves.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        headers = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope.get("headers", [])}
+        request_id = _resolve_request_id(headers.get("x-request-id"))
+
+        async def send_wrapper(message: dict[str, Any]) -> None:
+            if message["type"] == "http.response.start":
+                message["headers"] = list(message.get("headers", [])) + [
+                    (b"x-request-id", request_id.encode("latin-1"))
+                ]
+            await send(message)
+
+        await self.app(scope, receive, send_wrapper)
+
+
+@fastapi_app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.post("/v1/prior-auth", status_code=201)
+@fastapi_app.post("/v1/prior-auth", status_code=201)
 def submit(bundle: dict[str, Any] = Body(...)) -> Decision:  # noqa: B008
     try:
         req = parse_bundle(bundle)
@@ -61,7 +91,7 @@ def submit(bundle: dict[str, Any] = Body(...)) -> Decision:  # noqa: B008
     return decision
 
 
-@app.get("/v1/prior-auth")
+@fastapi_app.get("/v1/prior-auth")
 def list_by_outcome(outcome: str = Query(...)) -> list[Decision]:
     try:
         o = Outcome(outcome)
@@ -70,7 +100,7 @@ def list_by_outcome(outcome: str = Query(...)) -> list[Decision]:
     return store.list_by_outcome(o)
 
 
-@app.get("/v1/prior-auth/{request_id}")
+@fastapi_app.get("/v1/prior-auth/{request_id}")
 def get_decision(request_id: str) -> Decision:
     decision = store.get(request_id)
     if decision is None:
@@ -78,11 +108,16 @@ def get_decision(request_id: str) -> Decision:
     return decision
 
 
-@app.get("/v1/policies")
+@fastapi_app.get("/v1/policies")
 def policies() -> list[dict[str, Any]]:
     return [{"id": p.id, "name": p.name, "codes": p.codes} for p in load_policies()]
 
 
-@app.get("/v1/audit")
+@fastapi_app.get("/v1/audit")
 def audit() -> list[AuditEvent]:
     return store.audit()
+
+
+# The wrapped app is what the server serves (e.g. `uvicorn priorauth.api:app`);
+# `fastapi_app` remains the FastAPI instance used for routes.
+app = RequestIdMiddleware(fastapi_app)
