@@ -67,8 +67,12 @@ def parse_bundle(bundle: dict[str, Any], received_at: datetime | None = None) ->
         raise FhirError("Claim has no item")
     item = items[0]
     coding = _coding(item.get("productOrService"))
+    # Normalise the service code by stripping surrounding whitespace.
+    # A code that is only whitespace should be treated as missing.
+    raw_code = coding.get("code") or ""
+    code = str(raw_code).strip()
     system = SYSTEMS.get(coding.get("system", ""))
-    if not system or not coding.get("code"):
+    if not system or not code:
         raise FhirError("Claim.item.productOrService must be a CPT or HCPCS code")
     served = item.get("servicedDate") or claim.get("billablePeriod", {}).get("start")
     if not served:
@@ -123,7 +127,7 @@ def parse_bundle(bundle: dict[str, Any], received_at: datetime | None = None) ->
         coverage=coverage,
         service=Service(
             system=system,
-            code=str(coding["code"]).strip(),
+            code=code,
             quantity=quantity,
             date_of_service=_date(served, "Claim.item.servicedDate"),
         ),  # fmt: skip
